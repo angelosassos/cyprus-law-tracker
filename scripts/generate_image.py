@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Generate a text-only summary image for a law, for posting alongside (or
-instead of) the Facebook text post. Deliberately avoids any official party
-or parliament logos/seals (trademark + impersonation risk) — uses plain
-text and neutral colors only. Vote-breakdown fields are optional, since we
-have no reliable automated source for them (see SKILL.md)."""
+"""Generate a summary image for a law, for posting alongside (or instead
+of) the Facebook text post. The per-party breakdown section uses real
+party logos (trademarked — reused here with that risk knowingly accepted,
+see project notes) when a party's vote is confirmed from a source; use
+the free-text "note" fields for anything not confirmed rather than
+guessing which party goes where."""
 import argparse
 import textwrap
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH, HEIGHT = 1080, 1350
+WIDTH, HEIGHT = 1080, 1500
 BG = (247, 246, 242)
 INK = (30, 30, 30)
 MUTED = (120, 120, 120)
@@ -41,6 +42,44 @@ def wrap_draw(draw, text, xy, f, max_width, fill, line_spacing=1.3):
     return y
 
 
+def parse_party_list(spec):
+    """Parse 'Name:logo_path,Name2:logo_path2' into [(name, logo_path), ...]."""
+    if not spec:
+        return []
+    entries = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" in part:
+            name, path = part.split(":", 1)
+            entries.append((name.strip(), path.strip()))
+        else:
+            entries.append((part, None))
+    return entries
+
+
+def draw_party_column(img, draw, x, y, col_w, header, color, parties, note, f_header, f_name, f_note):
+    x, y = int(x), int(y)
+    draw.text((x, y), header, font=f_header, fill=color)
+    y += 44
+    logo_size = 72
+    for name, logo_path in parties:
+        if logo_path and Path(logo_path).exists():
+            logo = Image.open(logo_path).convert("RGBA")
+            logo.thumbnail((logo_size, logo_size))
+            img.paste(logo, (x, y), logo)
+            draw.text((x + logo_size + 14, y + logo_size // 2 - 14), name, font=f_name, fill=INK)
+            y += logo_size + 16
+        else:
+            draw.text((x, y), name, font=f_name, fill=INK)
+            y += f_name.size + 14
+    if note:
+        y += 6
+        y = wrap_draw(draw, note, (x, y), f_note, col_w - 10, MUTED, line_spacing=1.3)
+    return y
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--law-number", required=True, help='e.g. "Ν. 191(Ι)/2026"')
@@ -51,7 +90,11 @@ def main():
     parser.add_argument("--total-seats", type=int, default=DEFAULT_TOTAL_SEATS)
     parser.add_argument("--votes-for", type=int, required=True)
     parser.add_argument("--votes-against", type=int, required=True)
-    parser.add_argument("--opposition-note", default=None, help="Who voted against, in Greek")
+    parser.add_argument("--for-parties", default=None, help="Comma list 'Name:logo_path' confirmed voting for")
+    parser.add_argument("--for-note", default=None, help="Free text for the ΥΠΕΡ column, e.g. unconfirmed remainder")
+    parser.add_argument("--against-parties", default=None, help="Comma list 'Name:logo_path' confirmed voting against")
+    parser.add_argument("--against-note", default=None, help="Free text for the ΚΑΤΑ column")
+    parser.add_argument("--notvoted-note", default=None, help="Free text for the ΔΕΝ ΨΗΦΙΣΑΝ column")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -124,25 +167,37 @@ def main():
               font=f_vote_label, fill=MUTED)
     y += 46
 
-    # Three columns of numbers
-    col_w = bar_width / 3
-    cols = [
-        (f"{args.votes_for}", "ΥΠΕΡ", FOR_COLOR),
-        (f"{args.votes_against}", "ΚΑΤΑ", AGAINST_COLOR),
-        (f"{did_not_vote}", "ΔΕΝ ΨΗΦΙΣΑΝ", ABSTAIN_COLOR),
-    ]
-    for i, (num, label, color) in enumerate(cols):
-        cx = margin + int(col_w * i)
-        draw.text((cx, y), num, font=f_vote_num, fill=color)
-        draw.text((cx, y + 52), label, font=f_vote_label, fill=MUTED)
-    y += 110
+    # Three columns: numeric totals, then per-party breakdown below each
+    col_gap = 24
+    col_w = (bar_width - 2 * col_gap) / 3
+    col_x = [margin, margin + col_w + col_gap, margin + 2 * (col_w + col_gap)]
 
-    if args.opposition_note:
-        y = wrap_draw(
-            draw, f"Κατά ψήφισαν: {args.opposition_note}",
-            (margin, y), f_vote_label, WIDTH - 2 * margin, MUTED,
-        )
+    totals = [args.votes_for, args.votes_against, did_not_vote]
+    labels = ["ΥΠΕΡ", "ΚΑΤΑ", "ΔΕΝ ΨΗΦΙΣΑΝ"]
+    colors = [FOR_COLOR, AGAINST_COLOR, ABSTAIN_COLOR]
+    for cx, num, label, color in zip(col_x, totals, labels, colors):
+        draw.text((cx, y), str(num), font=f_vote_num, fill=color)
+    y += 56
 
+    f_col_header = font(BOLD, 24)
+    f_party_name = font(REGULAR, 26)
+    f_col_note = font(REGULAR, 22)
+
+    for_parties = parse_party_list(args.for_parties)
+    against_parties = parse_party_list(args.against_parties)
+
+    draw_party_column(
+        img, draw, col_x[0], y, col_w, labels[0], colors[0],
+        for_parties, args.for_note, f_col_header, f_party_name, f_col_note,
+    )
+    draw_party_column(
+        img, draw, col_x[1], y, col_w, labels[1], colors[1],
+        against_parties, args.against_note, f_col_header, f_party_name, f_col_note,
+    )
+    draw_party_column(
+        img, draw, col_x[2], y, col_w, labels[2], colors[2],
+        [], args.notvoted_note, f_col_header, f_party_name, f_col_note,
+    )
     footer_y = HEIGHT - 60
     draw.line([(margin, footer_y - 20), (WIDTH - margin, footer_y - 20)], fill=(210, 208, 200), width=2)
     draw.text(
