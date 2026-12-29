@@ -10,16 +10,19 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH, HEIGHT = 1080, 1080
+WIDTH, HEIGHT = 1080, 1350
 BG = (247, 246, 242)
 INK = (30, 30, 30)
 MUTED = (120, 120, 120)
 FOR_COLOR = (60, 140, 90)
 AGAINST_COLOR = (180, 70, 70)
+ABSTAIN_COLOR = (170, 168, 160)
 
 FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 REGULAR = FONT_DIR / "Arial.ttf"
 BOLD = FONT_DIR / "Arial Bold.ttf"
+
+DEFAULT_TOTAL_SEATS = 56
 
 
 def font(path, size):
@@ -41,85 +44,109 @@ def wrap_draw(draw, text, xy, f, max_width, fill, line_spacing=1.3):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--law-number", required=True, help='e.g. "Ν. 191(Ι)/2026"')
-    parser.add_argument("--title", required=True, help="Law title in Greek")
-    parser.add_argument("--gazette-date", required=True, help="e.g. 23/12/2026")
-    parser.add_argument("--gazette-issue", required=True, help="e.g. 5109")
-    parser.add_argument("--votes-for", type=int, default=None)
-    parser.add_argument("--votes-against", type=int, default=None)
+    parser.add_argument("--title", required=True, help="Name of the law, in Greek")
+    parser.add_argument("--description", required=True, help="Plain-language description of what the law does")
+    parser.add_argument("--vote-date", default="(δεν έχει επιβεβαιωθεί)", help="Date voted in plenary")
+    parser.add_argument("--proposer", default="(δεν έχει επιβεβαιωθεί)", help="Who proposed the bill")
+    parser.add_argument("--total-seats", type=int, default=DEFAULT_TOTAL_SEATS)
+    parser.add_argument("--votes-for", type=int, required=True)
+    parser.add_argument("--votes-against", type=int, required=True)
     parser.add_argument("--opposition-note", default=None, help="Who voted against, in Greek")
-    parser.add_argument("--source-note", default=None, help="Where vote data came from")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
     img = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(img)
 
-    f_label = font(BOLD, 28)
-    f_lawno = font(BOLD, 64)
-    f_title = font(REGULAR, 40)
-    f_meta = font(REGULAR, 28)
-    f_vote_header = font(BOLD, 32)
-    f_vote_num = font(BOLD, 56)
-    f_vote_label = font(REGULAR, 26)
+    f_label = font(BOLD, 26)
+    f_tag = font(BOLD, 30)
+    f_title = font(BOLD, 46)
+    f_desc = font(REGULAR, 32)
+    f_meta = font(REGULAR, 26)
+    f_vote_header = font(BOLD, 30)
+    f_vote_num = font(BOLD, 40)
+    f_vote_label = font(REGULAR, 24)
     f_footer = font(REGULAR, 22)
 
     margin = 70
-    y = 60
+    y = 55
 
     draw.text((margin, y), "ΑΝΕΞΑΡΤΗΤΗ ΠΑΡΑΚΟΛΟΥΘΗΣΗ ΝΟΜΟΘΕΣΙΑΣ", font=f_label, fill=MUTED)
-    y += 50
+    y += 46
     draw.line([(margin, y), (WIDTH - margin, y)], fill=(210, 208, 200), width=2)
-    y += 40
+    y += 36
 
-    draw.text((margin, y), args.law_number, font=f_lawno, fill=INK)
-    y += 90
-
-    y = wrap_draw(draw, args.title, (margin, y), f_title, WIDTH - 2 * margin, INK)
+    # Title: law number tag + name
+    draw.text((margin, y), args.law_number, font=f_tag, fill=MUTED)
+    y += 46
+    y = wrap_draw(draw, args.title, (margin, y), f_title, WIDTH - 2 * margin, INK, line_spacing=1.25)
     y += 30
 
-    draw.text(
-        (margin, y),
-        f"Δημοσιεύτηκε: {args.gazette_date}  ·  Επίσημη Εφημερίδα, Αρ. {args.gazette_issue}",
-        font=f_meta, fill=MUTED,
-    )
-    y += 70
+    # Description
+    y = wrap_draw(draw, args.description, (margin, y), f_desc, WIDTH - 2 * margin, INK, line_spacing=1.35)
+    y += 30
 
-    if args.votes_for is not None and args.votes_against is not None:
-        draw.line([(margin, y), (WIDTH - margin, y)], fill=(210, 208, 200), width=2)
-        y += 40
-        draw.text((margin, y), "ΑΠΟΤΕΛΕΣΜΑ ΨΗΦΟΦΟΡΙΑΣ", font=f_vote_header, fill=INK)
-        y += 55
+    # Meta: vote date + proposer
+    draw.text((margin, y), f"Ψηφίστηκε: {args.vote_date}", font=f_meta, fill=MUTED)
+    y += 36
+    y = wrap_draw(draw, f"Πρόταση: {args.proposer}", (margin, y), f_meta, WIDTH - 2 * margin, MUTED)
+    y += 40
 
-        total = args.votes_for + args.votes_against
-        bar_width = WIDTH - 2 * margin
-        for_width = int(bar_width * args.votes_for / total) if total else 0
-        bar_y = y
-        bar_h = 44
-        draw.rectangle([margin, bar_y, margin + bar_width, bar_y + bar_h], fill=(225, 223, 216))
-        draw.rectangle([margin, bar_y, margin + for_width, bar_y + bar_h], fill=FOR_COLOR)
-        y += bar_h + 20
+    draw.line([(margin, y), (WIDTH - margin, y)], fill=(210, 208, 200), width=2)
+    y += 36
+    draw.text((margin, y), "ΑΠΟΤΕΛΕΣΜΑ ΨΗΦΟΦΟΡΙΑΣ", font=f_vote_header, fill=INK)
+    y += 50
 
-        draw.text((margin, y), f"{args.votes_for} ΥΠΕΡ", font=f_vote_num, fill=FOR_COLOR)
-        against_text = f"{args.votes_against} ΚΑΤΑ"
-        against_w = draw.textlength(against_text, font=f_vote_num)
-        draw.text((WIDTH - margin - against_w, y), against_text, font=f_vote_num, fill=AGAINST_COLOR)
-        y += 80
+    total_seats = args.total_seats
+    did_not_vote = max(0, total_seats - args.votes_for - args.votes_against)
+    bar_width = WIDTH - 2 * margin
+    bar_y = y
+    bar_h = 50
 
-        if args.opposition_note:
-            y = wrap_draw(
-                draw, f"Κατά ψήφισαν: {args.opposition_note}",
-                (margin, y), f_vote_label, WIDTH - 2 * margin, MUTED,
-            )
-            y += 20
+    for_w = int(bar_width * args.votes_for / total_seats)
+    against_w = int(bar_width * args.votes_against / total_seats)
+    abstain_w = bar_width - for_w - against_w
 
-    footer_y = HEIGHT - 90
+    x0 = margin
+    draw.rectangle([x0, bar_y, x0 + for_w, bar_y + bar_h], fill=FOR_COLOR)
+    x0 += for_w
+    draw.rectangle([x0, bar_y, x0 + against_w, bar_y + bar_h], fill=AGAINST_COLOR)
+    x0 += against_w
+    draw.rectangle([x0, bar_y, x0 + abstain_w, bar_y + bar_h], fill=ABSTAIN_COLOR)
+
+    # Majority cutoff line (simple majority of total seats)
+    cutoff_fraction = (total_seats / 2) / total_seats
+    cutoff_x = margin + int(bar_width * cutoff_fraction)
+    draw.line([(cutoff_x, bar_y - 14), (cutoff_x, bar_y + bar_h + 14)], fill=(20, 20, 20), width=5)
+
+    y = bar_y + bar_h + 34
+    draw.text((margin, y), f"ΑΠΑΙΤΟΥΜΕΝΗ ΠΛΕΙΟΨΗΦΙΑ: {total_seats // 2 + 1} / {total_seats} ΕΔΡΕΣ",
+              font=f_vote_label, fill=MUTED)
+    y += 46
+
+    # Three columns of numbers
+    col_w = bar_width / 3
+    cols = [
+        (f"{args.votes_for}", "ΥΠΕΡ", FOR_COLOR),
+        (f"{args.votes_against}", "ΚΑΤΑ", AGAINST_COLOR),
+        (f"{did_not_vote}", "ΔΕΝ ΨΗΦΙΣΑΝ", ABSTAIN_COLOR),
+    ]
+    for i, (num, label, color) in enumerate(cols):
+        cx = margin + int(col_w * i)
+        draw.text((cx, y), num, font=f_vote_num, fill=color)
+        draw.text((cx, y + 52), label, font=f_vote_label, fill=MUTED)
+    y += 110
+
+    if args.opposition_note:
+        y = wrap_draw(
+            draw, f"Κατά ψήφισαν: {args.opposition_note}",
+            (margin, y), f_vote_label, WIDTH - 2 * margin, MUTED,
+        )
+
+    footer_y = HEIGHT - 60
     draw.line([(margin, footer_y - 20), (WIDTH - margin, footer_y - 20)], fill=(210, 208, 200), width=2)
-    source_line = "Πηγή: Επίσημη Εφημερίδα Κυπριακής Δημοκρατίας"
-    if args.source_note:
-        source_line += f"  ·  {args.source_note}"
-    draw.text((margin, footer_y), source_line, font=f_footer, fill=MUTED)
     draw.text(
-        (margin, footer_y + 28),
+        (margin, footer_y),
         "Ανεξάρτητη σελίδα παρακολούθησης — χωρίς σχέση με τη Βουλή ή κόμματα",
         font=f_footer, fill=MUTED,
     )
