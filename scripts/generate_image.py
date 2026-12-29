@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 1080
-HEIGHT_WITH_VOTES = 1500
+SCRATCH_HEIGHT_WITH_VOTES = 2600  # generous; cropped to actual content afterward
 HEIGHT_NO_VOTES = 660
 BG = (247, 246, 242)
 INK = (30, 30, 30)
@@ -98,12 +98,13 @@ def main():
     parser.add_argument("--for-note", default=None, help="Free text for the ΥΠΕΡ column, e.g. unconfirmed remainder")
     parser.add_argument("--against-parties", default=None, help="Comma list 'Name:logo_path' confirmed voting against")
     parser.add_argument("--against-note", default=None, help="Free text for the ΚΑΤΑ column")
+    parser.add_argument("--notvoted-parties", default=None, help="Comma list 'Name:logo_path:seats' confirmed not voting/abstaining")
     parser.add_argument("--notvoted-note", default=None, help="Free text for the ΔΕΝ ΨΗΦΙΣΑΝ column")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
     has_votes = args.votes_for is not None and args.votes_against is not None
-    HEIGHT = HEIGHT_WITH_VOTES if has_votes else HEIGHT_NO_VOTES
+    HEIGHT = SCRATCH_HEIGHT_WITH_VOTES if has_votes else HEIGHT_NO_VOTES
 
     img = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(img)
@@ -194,25 +195,30 @@ def main():
 
         for_parties = parse_party_list(args.for_parties)
         against_parties = parse_party_list(args.against_parties)
+        notvoted_parties = parse_party_list(args.notvoted_parties)
 
-        col_bottom = HEIGHT - 50
+        col_bottoms = [
+            draw_party_column(
+                img, draw, col_x[0], y, col_w, labels[0], colors[0],
+                for_parties, args.for_note, f_col_header, f_party_name, f_col_note,
+            ),
+            draw_party_column(
+                img, draw, col_x[1], y, col_w, labels[1], colors[1],
+                against_parties, args.against_note, f_col_header, f_party_name, f_col_note,
+            ),
+            draw_party_column(
+                img, draw, col_x[2], y, col_w, labels[2], colors[2],
+                notvoted_parties, args.notvoted_note, f_col_header, f_party_name, f_col_note,
+            ),
+        ]
+
+        content_bottom = max(col_bottoms) + 40
         divider_x1 = int(col_x[1] - col_gap / 2)
         divider_x2 = int(col_x[2] - col_gap / 2)
-        draw.line([(divider_x1, y), (divider_x1, col_bottom)], fill=(210, 208, 200), width=2)
-        draw.line([(divider_x2, y), (divider_x2, col_bottom)], fill=(210, 208, 200), width=2)
+        draw.line([(divider_x1, y), (divider_x1, content_bottom)], fill=(210, 208, 200), width=2)
+        draw.line([(divider_x2, y), (divider_x2, content_bottom)], fill=(210, 208, 200), width=2)
 
-        draw_party_column(
-            img, draw, col_x[0], y, col_w, labels[0], colors[0],
-            for_parties, args.for_note, f_col_header, f_party_name, f_col_note,
-        )
-        draw_party_column(
-            img, draw, col_x[1], y, col_w, labels[1], colors[1],
-            against_parties, args.against_note, f_col_header, f_party_name, f_col_note,
-        )
-        draw_party_column(
-            img, draw, col_x[2], y, col_w, labels[2], colors[2],
-            [], args.notvoted_note, f_col_header, f_party_name, f_col_note,
-        )
+        img = img.crop((0, 0, WIDTH, content_bottom))
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     img.save(args.out)
