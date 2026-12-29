@@ -99,7 +99,8 @@ def main():
     parser.add_argument("--against-parties", default=None, help="Comma list 'Name:logo_path' confirmed voting against")
     parser.add_argument("--against-note", default=None, help="Free text for the ΚΑΤΑ column")
     parser.add_argument("--notvoted-parties", default=None, help="Comma list 'Name:logo_path:seats' confirmed not voting/abstaining")
-    parser.add_argument("--notvoted-note", default=None, help="Free text for the ΔΕΝ ΨΗΦΙΣΑΝ column")
+    parser.add_argument("--notvoted-note", default=None, help="Free text for the third column")
+    parser.add_argument("--col3-label", default="ΔΕΝ ΨΗΦΙΣΑΝ", help="Header for the third column (e.g. ΑΠΟΧΗ, ΑΠΩΝ, or a combination — match what the source actually says)")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -183,7 +184,7 @@ def main():
         col_x = [margin, margin + col_w + col_gap, margin + 2 * (col_w + col_gap)]
 
         totals = [args.votes_for, args.votes_against, did_not_vote]
-        labels = ["ΥΠΕΡ", "ΚΑΤΑ", "ΔΕΝ ΨΗΦΙΣΑΝ"]
+        labels = ["ΥΠΕΡ", "ΚΑΤΑ", args.col3_label]
         colors = [FOR_COLOR, AGAINST_COLOR, ABSTAIN_COLOR]
         for cx, num, label, color in zip(col_x, totals, labels, colors):
             draw.text((cx, y), str(num), font=f_vote_num, fill=color)
